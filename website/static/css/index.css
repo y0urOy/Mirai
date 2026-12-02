@@ -200,6 +200,14 @@ body {
     color: var(--primary-hover) !important;
 }
 
+/* An author name that links to a homepage keeps the look of the plain names; the underline
+   above still slides in on hover. */
+.publication-authors a.author-home,
+.publication-authors a.author-home:hover {
+    color: inherit !important;
+    font-weight: inherit;
+}
+
 .author-block {
   display: inline-block;
   margin-right: 0.5rem;
