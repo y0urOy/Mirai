@@ -303,10 +303,10 @@ details.more .table-wrap { border: 0; border-radius: 0; }
 .next-stills img { width: 100%; aspect-ratio: 26 / 15; object-fit: cover; border-radius: 9px; background: #DCE4F2; }
 
 /* ---------- bibtex ---------- */
-.codebox { background: var(--navy-deep); color: #E6EDFF; border-radius: var(--radius); overflow: hidden; }
-.codebox-head { display: flex; justify-content: flex-end; padding: .7rem .7rem 0; }
-.codebox pre { margin: 0; padding: .5rem 1.3rem 1.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.codebox code { font: .84rem/1.65 var(--mono); }
+.codebox { position: relative; background: var(--navy-deep); color: #E6EDFF; border-radius: var(--radius); }
+.codebox .btn { position: absolute; top: .8rem; right: .8rem; min-height: 30px; padding: .2rem .8rem; }  /* sits on the first, short line */
+.codebox pre { margin: 0; padding: 1.25rem 1.4rem 1.3rem; white-space: pre; overflow-x: auto; }
+.codebox code { font: .84rem/1.7 var(--mono); }
 
 /* ---------- footer ---------- */
 .site-footer { background: var(--navy-deep); color: #C9D6F0; border-top: 5px solid var(--olive); padding-block: 2.2rem 2.4rem; }
