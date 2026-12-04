@@ -74,6 +74,7 @@ sup, sub { font-size: .68em; line-height: 0; }
 .btn-ghost:hover { background: rgb(255 255 255 / .2); border-color: #fff; color: #fff; }
 .ico { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .chip { display: inline-block; padding: .28rem .7rem .3rem; border-radius: 6px; background: var(--navy); color: #fff; font: 600 .92rem/1 var(--display); letter-spacing: .09em; text-transform: uppercase; }
+.chip-case { text-transform: none; letter-spacing: .07em; }
 .chip-soft { background: #fff; color: var(--navy); border: 1.5px solid var(--navy); font-size: .8rem; padding: .22rem .55rem .24rem; vertical-align: middle; margin-left: .5rem; position: relative; top: -.2em; }
 
 /* ---------- hero ---------- */
