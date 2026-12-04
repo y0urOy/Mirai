@@ -163,12 +163,6 @@ If you find our work helpful, please cite:
 ## Acknowledgements
 This codebase is built upon [LlamaGen](https://github.com/FoundationVision/LlamaGen). We thank the authors for their open-source contribution.
 
-## Project website
-
-The project page is published at [https://y0uroy.github.io/Mirai/](https://y0uroy.github.io/Mirai/).
-Its source is in [website/](website/); GitHub Actions publishes that directory at the same address.
-The code and website histories are preserved in this repository.
-
 ## License
 
 See [LICENSE](LICENSE) and the license headers of vendored files. The website retains its
