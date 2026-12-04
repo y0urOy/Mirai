@@ -289,8 +289,8 @@ details.more .table-wrap { border: 0; border-radius: 0; }
 
 /* ---------- bibtex ---------- */
 .codebox { background: var(--navy-deep); color: #E6EDFF; border-radius: var(--radius); overflow: hidden; }
-.codebox-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 52px; padding: .5rem .7rem .5rem 1.3rem; border-bottom: 1px solid rgb(255 255 255 / .14); font-size: .82rem; font-weight: 600; letter-spacing: .04em; color: #BFCDEB; }
-.codebox pre { margin: 0; padding: 1.1rem 1.3rem 1.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.codebox-head { display: flex; justify-content: flex-end; padding: .7rem .7rem 0; }
+.codebox pre { margin: 0; padding: .5rem 1.3rem 1.3rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .codebox code { font: .84rem/1.65 var(--mono); }
 
 /* ---------- footer ---------- */
