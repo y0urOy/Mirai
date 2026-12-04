@@ -20,6 +20,7 @@ import argparse
 from tokenizer.tokenizer_image.vq_model import VQ_models
 from autoregressive.models.gpt import GPT_models
 from autoregressive.models.generate import generate
+from autoregressive.sample.checkpoint import load_gpt_weights
 
 
 def main(args):
@@ -52,28 +53,8 @@ def main(args):
         model_type=args.gpt_type,
     ).to(device=device, dtype=precision)
     
-    checkpoint = torch.load(args.gpt_ckpt, map_location="cpu")
-    if args.from_fsdp: # fspd
-        model_weight = checkpoint
-    elif "model" in checkpoint:  # ddp
-        model_weight = checkpoint["model"]
-    elif "module" in checkpoint: # deepspeed
-        model_weight = checkpoint["module"]
-    elif "state_dict" in checkpoint:
-        model_weight = checkpoint["state_dict"]
-    else:
-        raise Exception("please check model weight, maybe add --from-fsdp to run command")
-    # if 'freqs_cis' in model_weight:
-    #     model_weight.pop('freqs_cis')
-    gpt_model.load_state_dict(model_weight, strict=False)
-    if args.ema:
-        if "ema" in checkpoint:
-            print("Loading EMA weights for GPT model.")
-            gpt_model.load_state_dict(checkpoint["ema"], strict=False)
-        else:
-            print("WARNING: EMA weights not found in checkpoint. Using normal weights.")
+    load_gpt_weights(gpt_model, args.gpt_ckpt, from_fsdp=args.from_fsdp, ema=args.ema)
     gpt_model.eval()
-    del checkpoint
     print(f"gpt model is loaded")
 
     if args.compile:
@@ -108,7 +89,7 @@ def main(args):
 
     # ---- before saving images (put this right before the saving loop) ----
     model_string_name = args.gpt_model.replace("/", "-")
-    ckpt_string_name = os.path.basename(args.gpt_ckpt).replace(".pth", "").replace(".pt", "")
+    ckpt_string_name = os.path.splitext(os.path.basename(args.gpt_ckpt))[0]
     train_tag = args.train_method if args.train_method is not None else "base"
 
     outdir = os.path.join("paper_sample_XL", f"{model_string_name}-{ckpt_string_name}-{train_tag}--class{args.class_id}--seed{args.seed}")

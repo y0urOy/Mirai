@@ -1,29 +1,45 @@
-# Evaluations from [OpenAI](https://github.com/openai/guided-diffusion/tree/main/evaluations)
+# ImageNet 256×256 evaluation
 
-To compare different generative models, we use FID, sFID, Precision, Recall, and Inception Score. These metrics can all be calculated using batches of samples, which we store in `.npz` (numpy) files.
+The released Mirai checkpoints can be evaluated on 50,000 images with the ADM evaluator. It computes FID, sFID, Inception Score, precision, and recall. [OpenAI evaluator](https://github.com/openai/guided-diffusion/tree/main/evaluations)
 
-# Installation
-### cuda version 11.7
-```
-pip install tensorflow-gpu==2.5.0
-pip install numpy==1.22.0
-pip install scipy
-pip install pydantic
-```
-There will happen error like `tensorflow.python.framework.errors_impl.NotFoundError: /usr/local/lib/python3.9/dist-packages/tensorflow/core/kernels/libtfkernel_sobol_op.so: undefined symbol: _ZN10tensorflow...`, deleting `/usr/local/lib/python3.9/dist-packages/tensorflow/core/kernels/libtfkernel_sobol_op.so` will fix this error.
+## Generate the sample batch
 
-### cuda version 12.1
-```
-pip install tensorflow
-pip install numpy==1.23.5
-pip install scipy
+Run the following in the repository root using the PyTorch inference environment. Select any released checkpoint and set the number of local GPUs. The example uses eight GPUs and 32 samples per GPU. Use one GPU or a smaller batch if needed. Changing either setting changes the random sample stream.
+
+```bash
+MODEL=Mirai-I-B
+SIZE=${MODEL##*-}
+GPUS=8
+case "$SIZE" in
+  B) CFG=2.0 ;;
+  L|XL) CFG=1.75 ;;
+esac
+
+hf download y0urOy/Mirai "${MODEL}.safetensors" --local-dir pretrained_models
+hf download FoundationVision/LlamaGen vq_ds16_c2i.pt \
+  --revision 81e41139272c038412e4fe8f1c52a51ebbf95b8b --local-dir pretrained_models
+
+torchrun --standalone --nproc-per-node="$GPUS" autoregressive/sample/sample_c2i_ddp.py \
+  --gpt-model "GPT-$SIZE" --gpt-ckpt "pretrained_models/${MODEL}.safetensors" \
+  --vq-ckpt pretrained_models/vq_ds16_c2i.pt --image-size 256 --image-size-eval 256 \
+  --cfg-scale "$CFG" --top-k 0 --top-p 1.0 --temperature 1.0 --global-seed 0 \
+  --precision bf16 --no-compile --per-proc-batch-size 32 --vq-batch-size 8 --num-fid-samples 50000 \
+  --sample-dir samples --output-npz "samples/${MODEL}-50k.npz"
 ```
 
-### H100, cuda version 12.2
-```
-pip install tensorflow
-pip install numpy==1.26.2
-pip install scipy
+The sampler draws ImageNet class IDs uniformly and writes 50,000 RGB images. The output NPZ contains the same images in index order as a uint8 array of shape `(50000, 256, 256, 3)` named `arr_0`. Allow about 9.2 GiB for the archive plus space for the PNGs.
+
+## Compute the scores
+
+Use a separate Python 3.10 environment for the TensorFlow evaluator. Run from the repository root with the same `MODEL` as above. The evaluator downloads its Inception graph on first use and writes all five scores to `samples/${MODEL}-50k.txt`.
+
+```bash
+python3.10 -m venv .venv-adm
+.venv-adm/bin/python -m pip install -r evaluations/requirements.txt
+curl --fail --location --continue-at - --output samples/VIRTUAL_imagenet256_labeled.npz \
+  https://openaipublic.blob.core.windows.net/diffusion/jul-2021/ref_batches/imagenet/256/VIRTUAL_imagenet256_labeled.npz
+.venv-adm/bin/python evaluations/evaluator.py \
+  samples/VIRTUAL_imagenet256_labeled.npz "samples/${MODEL}-50k.npz"
 ```
 
 # Download batches

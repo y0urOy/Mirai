@@ -9,7 +9,10 @@ import torch.distributed as dist
 from tqdm import tqdm
 
 import os
+from pathlib import Path
 import sys
+import tempfile
+import zipfile
 current_file_path = os.path.abspath(__file__)
 project_root = os.path.dirname(os.path.dirname(os.path.dirname(current_file_path)))
 if project_root not in sys.path:
@@ -24,23 +27,36 @@ import argparse
 from tokenizer.tokenizer_image.vq_model import VQ_models
 from autoregressive.models.gpt import GPT_models
 from autoregressive.models.generate import generate
+from autoregressive.sample.checkpoint import load_gpt_weights
 
 
-def create_npz_from_sample_folder(sample_dir, num=50_000):
-    """
-    Builds a single .npz file from a folder of .png samples.
-    """
-    samples = []
-    for i in tqdm(range(num), desc="Building .npz file from samples"):
-        sample_pil = Image.open(f"{sample_dir}/{i:06d}.png")
-        sample_np = np.asarray(sample_pil).astype(np.uint8)
-        samples.append(sample_np)
-    samples = np.stack(samples)
-    assert samples.shape == (num, samples.shape[1], samples.shape[2], 3)
-    npz_path = f"{sample_dir}.npz"
-    np.savez(npz_path, arr_0=samples)
-    print(f"Saved .npz file to {npz_path} [shape={samples.shape}].")
-    return npz_path
+def create_npz_from_sample_folder(sample_dir, num=50_000, output_path=None):
+    """Pack ordered RGB PNGs into the ADM evaluator's arr_0 array, one image at a time."""
+    sample_dir = Path(sample_dir)
+    target = Path(output_path) if output_path is not None else Path(f"{sample_dir}.npz")
+    if num <= 0 or target.suffix != ".npz":
+        raise ValueError("Expected a positive sample count and a .npz output path")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(sample_dir / "000000.png") as first:
+        width, height = first.size
+    shape = (num, height, width, 3)
+    header = {"descr": "|u1", "fortran_order": False, "shape": shape}
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as temp:
+        temp_path = Path(temp.name)
+    try:
+        with zipfile.ZipFile(temp_path, "w") as archive:
+            with archive.open("arr_0.npy", "w", force_zip64=True) as member:
+                np.lib.format.write_array_header_1_0(member, header)
+                for i in tqdm(range(num), desc="Packing samples"):
+                    with Image.open(sample_dir / f"{i:06d}.png") as img:
+                        if img.mode != "RGB" or img.size != (width, height):
+                            raise ValueError(f"Unexpected image mode or size at sample {i}")
+                        member.write(img.tobytes())
+        temp_path.replace(target)
+    finally:
+        temp_path.unlink(missing_ok=True)
+    print(f"Saved {target} [shape={shape}].")
+    return str(target)
 
 
 def main(args):
@@ -51,7 +67,7 @@ def main(args):
     # Setup DDP:
     dist.init_process_group("nccl")
     rank = dist.get_rank()
-    device = rank % torch.cuda.device_count()
+    device = int(os.environ.get("LOCAL_RANK", rank % torch.cuda.device_count()))
     seed = args.global_seed * dist.get_world_size() + rank
     torch.manual_seed(seed)
     torch.cuda.set_device(device)
@@ -77,30 +93,8 @@ def main(args):
         cls_token_num=args.cls_token_num,
         model_type=args.gpt_type,
     ).to(device=device, dtype=precision)
-    checkpoint = torch.load(args.gpt_ckpt, map_location="cpu")
-    if args.from_fsdp: # fsdp
-        model_weight = checkpoint
-    elif "model" in checkpoint:  # ddp
-        model_weight = checkpoint["model"]
-    elif "module" in checkpoint: # deepspeed
-        model_weight = checkpoint["module"]
-    elif "state_dict" in checkpoint:
-        model_weight = checkpoint["state_dict"]
-    else:
-        raise Exception("please check model weight, maybe add --from-fsdp to run command")
-    # if 'freqs_cis' in model_weight:
-    #     model_weight.pop('freqs_cis')
-    gpt_model.load_state_dict(model_weight, strict=False)
-    if args.ema:
-        if "ema" in checkpoint:
-            print("Loading EMA weights for GPT model.")
-            gpt_model.load_state_dict(checkpoint["ema"], strict=False)
-        else:
-            print("WARNING: EMA weights not found in checkpoint. Using normal weights.")
-    
-
+    load_gpt_weights(gpt_model, args.gpt_ckpt, from_fsdp=args.from_fsdp, ema=args.ema)
     gpt_model.eval()
-    del checkpoint
 
     if args.compile:
         print(f"compiling the model...")
@@ -117,7 +111,7 @@ def main(args):
     if args.from_fsdp:
         ckpt_string_name = args.gpt_ckpt.split('/')[-2]
     else:
-        ckpt_string_name = os.path.basename(args.gpt_ckpt).replace(".pth", "").replace(".pt", "")
+        ckpt_string_name = Path(args.gpt_ckpt).stem
     folder_name = f"{model_string_name}-{ckpt_string_name}-size-{args.image_size}-size-{args.image_size_eval}-{args.vq_model}-" \
                   f"topk-{args.top_k}-topp-{args.top_p}-temperature-{args.temperature}-" \
                   f"cfg-{args.cfg_scale}-seed-{args.global_seed}"
@@ -125,7 +119,7 @@ def main(args):
     if rank == 0:
         os.makedirs(sample_folder_dir, exist_ok=True)
         print(f"Saving .png samples at {sample_folder_dir}")
-    dist.barrier()
+    dist.barrier(device_ids=[device])
 
     # Figure out how many samples we need to generate on each GPU and how many iterations we need to run:
     n = args.per_proc_batch_size
@@ -144,7 +138,6 @@ def main(args):
     for _ in pbar:
         # Sample inputs:
         c_indices = torch.randint(0, args.num_classes, (n,), device=device)
-        qzshape = [len(c_indices), args.codebook_embed_dim, latent_size, latent_size]
 
         index_sample = generate(
             gpt_model, c_indices, latent_size ** 2,
@@ -153,24 +146,29 @@ def main(args):
             top_p=args.top_p, sample_logits=True, 
             )
         
-        samples = vq_model.decode_code(index_sample, qzshape) # output value is between [-1, 1]
-        if args.image_size_eval != args.image_size:
-            samples = F.interpolate(samples, size=(args.image_size_eval, args.image_size_eval), mode='bicubic')
-        samples = torch.clamp(127.5 * samples + 128.0, 0, 255).permute(0, 2, 3, 1).to("cpu", dtype=torch.uint8).numpy()
-        
-        # Save samples to disk as individual .png files
-        for i, sample in enumerate(samples):
-            index = i * dist.get_world_size() + rank + total
-            Image.fromarray(sample).save(f"{sample_folder_dir}/{index:06d}.png")
+        # Decode smaller groups to limit peak GPU memory at high sampling batch sizes.
+        vq_batch_size = args.vq_batch_size or n
+        for start in range(0, n, vq_batch_size):
+            codes = index_sample[start:start + vq_batch_size]
+            qzshape = [len(codes), args.codebook_embed_dim, latent_size, latent_size]
+            samples = vq_model.decode_code(codes, qzshape)
+            if args.image_size_eval != args.image_size:
+                samples = F.interpolate(samples, size=(args.image_size_eval, args.image_size_eval), mode='bicubic')
+            samples = torch.clamp(127.5 * samples + 128.0, 0, 255)
+            samples = samples.permute(0, 2, 3, 1).to("cpu", dtype=torch.uint8).numpy()
+            for i, sample in enumerate(samples, start=start):
+                index = i * dist.get_world_size() + rank + total
+                if index >= args.num_fid_samples:
+                    break
+                Image.fromarray(sample).save(f"{sample_folder_dir}/{index:06d}.png")
         total += global_batch_size
 
     # Make sure all processes have finished saving their samples before attempting to convert to .npz
-    dist.barrier()
-    if rank == 0:
-        create_npz_from_sample_folder(sample_folder_dir, args.num_fid_samples)
-        print("Done.")
-    dist.barrier()
+    dist.barrier(device_ids=[device])
     dist.destroy_process_group()
+    if rank == 0:
+        create_npz_from_sample_folder(sample_folder_dir, args.num_fid_samples, args.output_npz)
+        print("Done.")
 
 
 
@@ -182,7 +180,7 @@ if __name__ == "__main__":
     parser.add_argument("--from-fsdp", action='store_true')
     parser.add_argument("--cls-token-num", type=int, default=1, help="max token number of condition input")
     parser.add_argument("--precision", type=str, default='bf16', choices=["none", "fp16", "bf16"]) 
-    parser.add_argument("--compile", action='store_true', default=True)
+    parser.add_argument("--compile", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--vq-model", type=str, choices=list(VQ_models.keys()), default="VQ-16")
     parser.add_argument("--vq-ckpt", type=str, default=None, help="ckpt path for vq model")
     parser.add_argument("--codebook-size", type=int, default=16384, help="codebook size for vector quantization")
@@ -194,6 +192,8 @@ if __name__ == "__main__":
     parser.add_argument("--cfg-scale",  type=float, default=1.5)
     parser.add_argument("--cfg-interval", type=float, default=-1)
     parser.add_argument("--sample-dir", type=str, default="samples")
+    parser.add_argument("--output-npz", help="Archive for the ADM evaluator (default: next to the PNG folder)")
+    parser.add_argument("--vq-batch-size", type=int, help="Maximum images per VQ decode (default: sampling batch size)")
     parser.add_argument("--per-proc-batch-size", type=int, default=128)
     parser.add_argument("--num-fid-samples", type=int, default=50000)
     parser.add_argument("--global-seed", type=int, default=0)
@@ -203,4 +203,8 @@ if __name__ == "__main__":
     parser.add_argument("--ema", action='store_true', help="whether to use EMA weights for sampling")
 
     args = parser.parse_args()
+    if min(args.num_fid_samples, args.per_proc_batch_size) <= 0 or (args.vq_batch_size is not None and args.vq_batch_size <= 0):
+        parser.error("Sample count and batch sizes must be positive")
+    if args.output_npz and Path(args.output_npz).suffix != ".npz":
+        parser.error("--output-npz must end in .npz")
     main(args)

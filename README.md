@@ -5,6 +5,7 @@
 [![CVPR 2026](https://img.shields.io/badge/CVPR-2026-blue)](https://openaccess.thecvf.com/content/CVPR2026/html/Yu_Mirai_Autoregressive_Visual_Generation_Needs_Foresight_CVPR_2026_paper.html)
 [![arXiv](https://img.shields.io/badge/arXiv-2601.14671-b31b1b.svg)](https://arxiv.org/abs/2601.14671)
 [![Project Page](https://img.shields.io/badge/Project-Website-green)](https://y0uroy.github.io/Mirai/)
+[![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E)](https://huggingface.co/y0urOy/Mirai)
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
@@ -24,24 +25,54 @@ This is the official PyTorch implementation of the paper **"Mirai: Autoregressiv
 * **[2025-XX-XX]** Paper is available on arXiv. -->
 
 
-## 🛠️ Installation
+## Installation
+
+For inference and sample generation, use Python 3.10 and a CUDA GPU with bfloat16 support.
 
 ```bash
 git clone https://github.com/y0urOy/Mirai.git
 cd Mirai
-conda create -n mirai python=3.9
+conda create -n mirai python=3.10 -y
 conda activate mirai
-pip install -r requirements.txt
+python -m pip install torch==2.6.0 torchvision==0.21.0 safetensors tqdm "huggingface_hub>=0.34"
 ```
-## ⬇️ Download
+
+The training environment is listed in [environment.yml](environment.yml).
+
+## Pretrained weights
+
+The six ImageNet 256×256 checkpoints are available on [Hugging Face](https://huggingface.co/y0urOy/Mirai). Select a size to download its inference weights.
+
+| Model | B (111M) | L (343M) | XL (775M) |
+| --- | --- | --- | --- |
+| Mirai-I | [B](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-I-B.safetensors) | [L](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-I-L.safetensors) | [XL](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-I-XL.safetensors) |
+| Mirai-E | [B](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-E-B.safetensors) | [L](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-E-L.safetensors) | [XL](https://huggingface.co/y0urOy/Mirai/resolve/main/Mirai-E-XL.safetensors) |
+
+Run these commands from the repository root to download Mirai-I-B and the VQ-16 tokenizer shared by all six models.
 
 ```bash
-mkdir pretrained_models
-cd pretrained_models
+hf download y0urOy/Mirai Mirai-I-B.safetensors --local-dir pretrained_models
+hf download FoundationVision/LlamaGen vq_ds16_c2i.pt \
+  --revision 81e41139272c038412e4fe8f1c52a51ebbf95b8b --local-dir pretrained_models
 ```
-Download [vq_ds16_c2i.pt](https://huggingface.co/FoundationVision/LlamaGen/resolve/main/vq_ds16_c2i.pt) 
 
+## Inference
 
+Generate one image of ImageNet class 250 (class IDs range from 0 to 999).
+
+```bash
+python autoregressive/sample/sample_c2i.py \
+  --gpt-model GPT-B --gpt-ckpt pretrained_models/Mirai-I-B.safetensors \
+  --vq-ckpt pretrained_models/vq_ds16_c2i.pt --image-size 256 \
+  --cfg-scale 2.0 --top-k 0 --top-p 1.0 --temperature 1.0 \
+  --class-id 250 --num-samples 1 --seed 0
+```
+
+The sampler prints the directory containing the PNG. For another checkpoint, download its file and pass the matching `--gpt-model` and `--cfg-scale`. Use `GPT-B` with 2.0, `GPT-L` with 1.75, or `GPT-XL` with 1.75, for both Mirai-I and Mirai-E.
+
+## Evaluation
+
+[Evaluate a released checkpoint on ImageNet 256×256](evaluations/README.md). The guide covers sampling 50,000 images on one or more GPUs, downloading the ImageNet reference batch, and computing FID, sFID, Inception Score, precision, and recall.
 
 ## 🧠 Dataset and preprocessing
 
@@ -112,32 +143,6 @@ torchrun --nnodes=1 --nproc_per_node=8  --node_rank=0 --master_addr=127.0.0.1 --
   --warmup-epochs 15 \
   --num-heads=3 \
   --ckpt-every 100000
-```
-
-## ⚡ Inference / Sampling
-
-<!-- Download our pretrained models from HuggingFace and run: -->
-
-```bash
-torchrun --nnodes=1 --nproc_per_node=8 --node_rank=0 --master_port=12345 \   
-  autoregressive/sample/sample_c2i_ddp.py \
-  --vq-ckpt pretrained_models/vq_ds16_c2i.pt \
-  --gpt-ckpt results/001-GPT-B/checkpoints/0400000.pt \
-  --gpt-model GPT-B \
-  --image-size 256 \
-  --image-size-eval 256 \
-  --cfg-scale 2 \
-  --ema
-```
-
-## 📊 Evaluation & Metrics
-Before evaluation, please refer [evaluation readme](evaluations/README.md) to install required packages. 
-<!-- Download our pretrained models from HuggingFace and run: -->
-
-```bash
-python3 evaluations/evaluator.py \
-  evaluations/c2i/VIRTUAL_imagenet256_labeled.npz \
-  samples/GPT-B-0400000-size-256-size-256-VQ-16-topk-0-topp-1.0-temperature-1.0-cfg-2.0-seed-0.npz
 ```
 
 ## 🎓 Citation
