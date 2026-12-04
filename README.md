@@ -166,3 +166,9 @@ This codebase is built upon [LlamaGen](https://github.com/FoundationVision/Llama
 
 See [LICENSE](LICENSE) and the license headers of vendored files. The website retains its
 [Creative Commons Attribution-ShareAlike 4.0 attribution](website/README.md#website-license).
+
+## 🎬 Follow-up work: Video-Mirai
+
+Our NeurIPS 2026 paper [**Video-Mirai: Autoregressive Video Diffusion Models Need Foresight**](https://y0uroy.github.io/Video-Mirai/) brings foresight to autoregressive video generation. During training, a frozen bidirectional encoder supervises the causal hidden state with future-aware feature targets; at inference, the generator keeps its causal architecture, FLOPs and KV-cache behavior unchanged.
+
+[Project page](https://y0uroy.github.io/Video-Mirai/) · [arXiv](https://arxiv.org/abs/2606.03971) · [Code](https://github.com/y0urOy/Video-Mirai) · [Weights](https://huggingface.co/y0urOy/Video-Mirai)
