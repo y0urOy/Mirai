@@ -6,7 +6,6 @@
 [![arXiv](https://img.shields.io/badge/arXiv-2601.14671-b31b1b.svg)](https://arxiv.org/abs/2601.14671)
 [![Project Page](https://img.shields.io/badge/Project-Website-green)](https://y0uroy.github.io/Mirai/)
 [![Hugging Face](https://img.shields.io/badge/Hugging%20Face-Weights-FFD21E)](https://huggingface.co/y0urOy/Mirai)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 </div>
 
