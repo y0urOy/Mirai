@@ -1,47 +1,49 @@
-const gallery = document.querySelector(".gallery");
-const samples = [
-  "A white dog", "Mushrooms growing in moss", "A monkey", "A snail on a branch",
-  "A web covered in dew", "A wolf among trees", "A long-billed bird in reeds",
-  "A red-headed lizard on a rock", "A mountain valley", "A small brown mammal",
-  "A purple thistle", "A red panda", "A butterfly on purple flowers", "Trees on a grassy hill"
-];
-const groups = [[7, 1, 12], [11, 3, 8], [2, 6, 10], [5, 0, 4], [9, 13, 7]];
-const tiles = gallery.querySelectorAll(".sample");
-let current = 0;
+// Mirai project page: two small enhancements. The page works without this file.
 
-function showGroup(index) {
-  current = (index + groups.length) % groups.length;
-  groups[current].forEach((cell, position) => {
-    const tile = tiles[position];
-    tile.style.setProperty("--col", cell % 7);
-    tile.style.setProperty("--row", Math.floor(cell / 7));
-    tile.setAttribute("aria-label", samples[cell]);
-  });
-  document.getElementById("sample-count").textContent = (current + 1) + " / " + groups.length;
-}
-
-document.getElementById("previous").addEventListener("click", () => showGroup(current - 1));
-document.getElementById("next").addEventListener("click", () => showGroup(current + 1));
-gallery.querySelector(".gallery-controls").hidden = false;
-
-const copyButton = document.getElementById("copy");
-const citation = document.getElementById("bibtex-code");
-if (navigator.clipboard && navigator.clipboard.writeText) {
-  copyButton.hidden = false;
-  copyButton.addEventListener("click", async () => {
-    const status = document.getElementById("copy-status");
-    try {
-      await navigator.clipboard.writeText(citation.textContent);
-      copyButton.textContent = "Copied";
+// 1. Copy the BibTeX entry.
+(function () {
+  var button = document.getElementById("copy");
+  var code = document.getElementById("bibtex-code");
+  var status = document.getElementById("copy-status");
+  if (!button || !code) return;
+  button.hidden = false;
+  button.addEventListener("click", function () {
+    var done = function () {
+      button.textContent = "Copied";
       status.textContent = "Citation copied to clipboard.";
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(citation);
-      const selection = window.getSelection();
+      setTimeout(function () { button.textContent = "Copy"; }, 2000);
+    };
+    var select = function () {
+      var range = document.createRange();
+      range.selectNodeContents(code);
+      var selection = window.getSelection();
       selection.removeAllRanges();
       selection.addRange(range);
-      status.textContent = "Citation selected. Use your browser’s Copy command.";
-      copyButton.textContent = "Citation selected";
+      status.textContent = "Citation selected. Use your browser's Copy command.";
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code.textContent).then(done, select);
+    } else {
+      select();
     }
   });
-}
+})();
+
+// 2. Switch the sample grids between Mirai-I and Mirai-E.
+(function () {
+  var toggle = document.querySelector(".toggle");
+  if (!toggle) return;
+  var buttons = toggle.querySelectorAll("button[data-variant]");
+  var grids = document.querySelectorAll("[data-variant-grid]");
+  var labels = document.querySelectorAll("[data-variant-label]");
+  var names = { i: "Mirai-I", e: "Mirai-E" };
+  toggle.hidden = false;
+  buttons.forEach(function (button) {
+    button.addEventListener("click", function () {
+      var variant = button.getAttribute("data-variant");
+      buttons.forEach(function (other) { other.setAttribute("aria-pressed", String(other === button)); });
+      grids.forEach(function (grid) { grid.hidden = grid.getAttribute("data-variant-grid") !== variant; });
+      labels.forEach(function (label) { label.textContent = "LlamaGen-XL + " + names[variant]; });
+    });
+  });
+})();
